@@ -63,7 +63,7 @@ export function buildConfig(env = process.env) {
     igAccessToken: env.IG_ACCESS_TOKEN || '',
     igAccountId: env.IG_ACCOUNT_ID || '',
     igApiBase: (env.IG_API_BASE || 'https://graph.instagram.com').replace(/\/+$/, ''),
-    igApiVersion: env.IG_API_VERSION || 'v23.0',
+    igApiVersion: env.IG_API_VERSION || 'v27.0',
     igSendEnabled: toBool(env.IG_SEND_ENABLED, true),
     allowUnsignedWebhooks: toBool(env.ALLOW_UNSIGNED_WEBHOOKS, false),
     maxMessageAgeSec: toInt(env.MAX_MESSAGE_AGE_SEC, 300),

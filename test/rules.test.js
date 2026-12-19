@@ -8,6 +8,7 @@ import {
   isAckOnly,
   normalizeFa,
   toAsciiDigits,
+  truncateUtf8Bytes,
 } from '../src/rules.js';
 
 test('normalizeFa unifies Arabic/Persian letters, digits and ZWNJ', () => {
@@ -21,6 +22,15 @@ test('normalizeFa unifies Arabic/Persian letters, digits and ZWNJ', () => {
 test('toAsciiDigits converts Persian and Arabic digits', () => {
   assert.equal(toAsciiDigits('۰۹۲۲۲۳۷۱۵۳۵'), '09222371535');
   assert.equal(toAsciiDigits('١٢٣٤'), '1234');
+});
+
+test('truncateUtf8Bytes never splits a multi-byte character', () => {
+  const s = 'سلام دنیا'; // each Persian letter = 2 bytes
+  assert.equal(truncateUtf8Bytes(s, 100), s);
+  const cut = truncateUtf8Bytes(s, 7); // 3 letters = 6 bytes, 4th would make 8
+  assert.equal(cut, 'سلا');
+  assert.ok(Buffer.byteLength(cut, 'utf8') <= 7);
+  assert.equal(truncateUtf8Bytes('سلام🌹', 9), 'سلام'); // emoji is 4 bytes
 });
 
 test('isAckOnly detects thanks/acks but not real questions', () => {

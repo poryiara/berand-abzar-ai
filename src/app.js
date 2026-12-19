@@ -65,6 +65,7 @@ function readBody(req, limit) {
       req.removeListener('data', onData);
       req.removeListener('end', onEnd);
       req.removeListener('error', onError);
+      req.on('error', () => {}); // swallow late socket errors after rejecting
       req.resume(); // drain the rest without buffering
       reject(err);
     };

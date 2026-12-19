@@ -93,6 +93,21 @@ export function toAsciiDigits(input) {
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 }
 
+/** Truncate a string to at most `maxBytes` UTF-8 bytes without cutting a character. */
+export function truncateUtf8Bytes(input, maxBytes) {
+  const s = String(input ?? '');
+  if (Buffer.byteLength(s, 'utf8') <= maxBytes) return s;
+  let out = '';
+  let bytes = 0;
+  for (const ch of s) {
+    const size = Buffer.byteLength(ch, 'utf8');
+    if (bytes + size > maxBytes) break;
+    out += ch;
+    bytes += size;
+  }
+  return out;
+}
+
 /** Normalize Persian text for matching (letters, digits, spaces, ?). */
 export function normalizeFa(input) {
   let s = String(input ?? '');

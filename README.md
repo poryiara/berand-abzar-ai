@@ -40,7 +40,7 @@ npm run chat                         # حالت گفت‌وگوی تعاملی
 npm run chat -- "قیمت دریل چقدره؟"   # یک پیام
 ```
 
-- اجرای تست‌ها (۴۹ تست، بدون نیاز به اینترنت):
+- اجرای تست‌ها (تست‌های خودکار، بدون نیاز به اینترنت):
 
 ```bash
 npm test
@@ -61,7 +61,7 @@ npm test
 | `IG_ACCESS_TOKEN` | — | توکن دسترسی اینستاگرام برای ارسال پیام |
 | `IG_ACCOUNT_ID` | — | آیدی عددی اکانت اینستاگرام فروشگاه |
 | `IG_API_BASE` | `https://graph.instagram.com` | برای Instagram Login؛ برای حالت Page-linked از `https://graph.facebook.com` استفاده کنید |
-| `IG_API_VERSION` | `v23.0` | نسخه Graph API |
+| `IG_API_VERSION` | `v27.0` | نسخه Graph API |
 | `IG_SEND_ENABLED` | `true` | اگر `false` باشد پیامی ارسال نمی‌شود (dry-run) |
 | `HOST` / `PORT` | `127.0.0.1` / `3000` | روی سرور باید `HOST=0.0.0.0` گذاشته شود |
 | `PER_SENDER_LIMIT` / `PER_SENDER_WINDOW_SEC` | `8` / `600` | سقف پاسخ به هر مشتری در بازه زمانی |

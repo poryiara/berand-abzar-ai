@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { maskId, silentLogger } from './log.js';
+import { truncateUtf8Bytes } from './rules.js';
 
 const MAX_EVENTS_PER_PAYLOAD = 25;
 
@@ -109,6 +110,8 @@ export function createInstagramSender({
       });
       return { dryRun: true };
     }
+    // Instagram rejects messages longer than 1000 UTF-8 bytes.
+    const safeText = truncateUtf8Bytes(text, 1000);
     const account = config.igAccountId || 'me';
     const url = `${config.igApiBase}/${encodeURIComponent(config.igApiVersion)}/${encodeURIComponent(account)}/messages`;
     const res = await fetchImpl(url, {
@@ -117,7 +120,7 @@ export function createInstagramSender({
         'content-type': 'application/json',
         authorization: `Bearer ${config.igAccessToken}`,
       },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { text } }),
+      body: JSON.stringify({ recipient: { id: recipientId }, message: { text: safeText } }),
       signal: AbortSignal.timeout(timeoutMs),
     });
 

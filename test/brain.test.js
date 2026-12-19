@@ -126,11 +126,17 @@ test('non-Persian replies are rejected', () => {
   assert.equal(sanitizeReply('Hello! Visit our store now.', 'greeting'), FALLBACK_REPLIES.greeting);
 });
 
-test('overlong replies are capped at 1000 chars and keep the link', () => {
+test('overlong Persian replies are capped to 1000 UTF-8 bytes and keep the link', () => {
   const long = 'سلام '.repeat(400) + '🌐 https://Berandabzar.ir';
   const out = sanitizeReply(long, 'greeting');
-  assert.ok(out.length <= 1000 + 40);
+  assert.ok(Buffer.byteLength(out, 'utf8') <= 1000, `too long: ${Buffer.byteLength(out, 'utf8')} bytes`);
   assert.ok(out.endsWith(SITE_URL));
+});
+
+test('small invented prices like "۵۰۰ هزار" are blocked too', () => {
+  assert.equal(sanitizeReply('قیمت دریل ۵۰۰ هزار تومان است 🌐 https://Berandabzar.ir', 'price'), FALLBACK_REPLIES.price);
+  assert.equal(sanitizeReply('قیمت دریل ۵۰۰ هزار است', 'price'), FALLBACK_REPLIES.price);
+  assert.equal(sanitizeReply('قیمت دریل ۴۵۰ است 🌐 https://Berandabzar.ir', 'price'), FALLBACK_REPLIES.price);
 });
 
 test('when AI fails, rules fallback answers common intents', async () => {

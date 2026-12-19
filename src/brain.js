@@ -10,10 +10,13 @@ import {
   isAckOnly,
   normalizeFa,
   toAsciiDigits,
+  truncateUtf8Bytes,
 } from './rules.js';
 import { silentLogger } from './log.js';
 
-export const MAX_REPLY_CHARS = 1000;
+/** Instagram text messages must be at most 1000 UTF-8 bytes. */
+export const MAX_REPLY_BYTES = 1000;
+const BODY_CUT_BYTES = 700;
 
 export const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -112,18 +115,18 @@ export function sanitizeReply(input, intent) {
 
   // --- invented prices ---
   const ascii = toAsciiDigits(t);
-  if (/(تومان|تومن|ریال)/.test(t) && /\d/.test(ascii)) return fallback;
+  if (/(تومان|تومن|ریال|هزار|میلیون|میلیارد)/.test(t) && /\d/.test(ascii)) return fallback;
 
   // --- phone numbers: only the store's own number is allowed ---
-  const digitRuns = ascii.match(/\d[\d\s\-()]{4,}\d/g) || [];
+  const digitRuns = ascii.match(/\d[\d\s\-()]{1,}\d/g) || [];
   for (const run of digitRuns) {
     const compactRun = run.replace(/[\s\-()]/g, '');
-    if (compactRun.length < 4) continue;
+    if (compactRun.length < 3) continue; // single/double digits like "ساعت ۸" are fine
     if (compactRun.length >= 10) {
       const phone = compactRun.match(/(?:\+?98|0)?9\d{9}/);
       if (phone && phone[0].slice(-10) === '9222371535') continue;
     }
-    // any other 5+ digit number (price, phone, address number, etc.) is suspicious
+    // any other 3+ digit number (price, phone, address number, etc.) is suspicious
     return fallback;
   }
 
@@ -163,13 +166,15 @@ export function sanitizeReply(input, intent) {
     t += `\n🌐 ${SITE_URL}`;
   }
 
-  // --- hard length cap ---
-  if (t.length > MAX_REPLY_CHARS) {
-    let cut = t.slice(0, MAX_REPLY_CHARS);
-    const lastBreak = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('،'), cut.lastIndexOf('.'));
-    if (lastBreak > 300) cut = cut.slice(0, lastBreak + 1);
-    t = cut.trim();
-    if (LINK_REQUIRED_INTENTS.has(intent) && !t.includes(SITE_URL)) t += `\n🌐 ${SITE_URL}`;
+  // --- hard length cap: Instagram accepts at most 1000 UTF-8 bytes ---
+  if (Buffer.byteLength(t, 'utf8') > MAX_REPLY_BYTES) {
+    t = truncateUtf8Bytes(t, BODY_CUT_BYTES).trim();
+    // prefer ending on a natural break
+    const lastBreak = Math.max(t.lastIndexOf('\n'), t.lastIndexOf('،'), t.lastIndexOf('.'));
+    if (lastBreak > 200) t = t.slice(0, lastBreak + 1).trim();
+    if (LINK_REQUIRED_INTENTS.has(intent) && !t.includes(SITE_URL)) {
+      t += `\n🌐 ${SITE_URL}`;
+    }
   }
 
   return t || fallback;
