@@ -11,6 +11,11 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "chat": "node scripts/chat.js",
+    "bridge": ".venv/bin/python bridge/ig_bridge.py",
+    "bridge:check": ".venv/bin/python bridge/ig_bridge.py --check",
+    "bridge:login": ".venv/bin/python bridge/ig_bridge.py --login-only",
+    "bridge:install": "python3 -m venv .venv && .venv/bin/pip install --disable-pip-version-check --no-cache-dir -r bridge/requirements.txt",
+    "bridge:test": ".venv/bin/python -m unittest discover -s bridge -p 'test_*.py'",
     "test": "node --test",
     "check:secrets": "node scripts/check-secrets.js",
     "check": "node scripts/check-secrets.js && node --test"

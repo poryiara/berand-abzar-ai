@@ -1,8 +1,34 @@
 import crypto from 'node:crypto';
 import { maskId, silentLogger } from './log.js';
-import { truncateUtf8Bytes } from './rules.js';
+import { SITE_BUTTON_TITLE, SITE_URL, truncateUtf8Bytes } from './rules.js';
 
 const MAX_EVENTS_PER_PAYLOAD = 25;
+
+/** Button-template text limit (Meta docs); titles are short labels. */
+export const MAX_BUTTON_TEXT_CHARS = 640;
+
+/**
+ * Build the `message` object for the Send API:
+ * - plain text by default
+ * - a button template with a single URL button ("مشاهده محصولات") when `cta` is true
+ */
+export function buildOutgoingMessage(text, { cta = false } = {}) {
+  if (cta) {
+    let t = String(text ?? '').slice(0, MAX_BUTTON_TEXT_CHARS);
+    t = truncateUtf8Bytes(t, 1000);
+    return {
+      attachment: {
+        type: 'template',
+        payload: {
+          template_type: 'button',
+          text: t,
+          buttons: [{ type: 'web_url', url: SITE_URL, title: SITE_BUTTON_TITLE }],
+        },
+      },
+    };
+  }
+  return { text: truncateUtf8Bytes(text, 1000) };
+}
 
 /** Verify Meta's X-Hub-Signature-256 header against the raw request body. */
 export function verifySignature({ rawBody, signatureHeader, appSecret }) {
@@ -103,15 +129,13 @@ export function createInstagramSender({
 }) {
   const enabled = Boolean(config.igSendEnabled && config.igAccessToken);
 
-  async function send(recipientId, text) {
+  async function send(recipientId, text, { cta = false } = {}) {
     if (!enabled) {
       log.warn('instagram send skipped (dry-run: IG_SEND_ENABLED=false or IG_ACCESS_TOKEN missing)', {
         recipient: maskId(recipientId),
       });
       return { dryRun: true };
     }
-    // Instagram rejects messages longer than 1000 UTF-8 bytes.
-    const safeText = truncateUtf8Bytes(text, 1000);
     const account = config.igAccountId || 'me';
     const url = `${config.igApiBase}/${encodeURIComponent(config.igApiVersion)}/${encodeURIComponent(account)}/messages`;
     const res = await fetchImpl(url, {
@@ -120,7 +144,10 @@ export function createInstagramSender({
         'content-type': 'application/json',
         authorization: `Bearer ${config.igAccessToken}`,
       },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { text: safeText } }),
+      body: JSON.stringify({
+        recipient: { id: recipientId },
+        message: buildOutgoingMessage(text, { cta }),
+      }),
       signal: AbortSignal.timeout(timeoutMs),
     });
 

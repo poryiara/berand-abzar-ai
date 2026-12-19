@@ -12,6 +12,7 @@ import { createLogger, silentLogger } from '../src/log.js';
 import { MemoryStore } from '../src/store.js';
 import { createGemini } from '../src/gemini.js';
 import { createBrain } from '../src/brain.js';
+import { SITE_BUTTON } from '../src/rules.js';
 
 loadEnvFile();
 const config = buildConfig(process.env);
@@ -31,7 +32,9 @@ else console.log(`(مدل: ${config.geminiModel})`);
 async function handle(text) {
   const result = await brain.respond({ text, senderId });
   if (result.reply) {
-    console.log(`\nبرند ابزار:\n${result.reply}\n`);
+    console.log(`\nبرند ابزار:\n${result.reply}`);
+    if (result.cta) console.log(`\n[دکمه: ${SITE_BUTTON.title} → ${SITE_BUTTON.url}]`);
+    console.log('');
     store.appendHistory(senderId, text, result.reply);
     if (result.intent === 'greeting') store.markGreeting(senderId);
   } else {

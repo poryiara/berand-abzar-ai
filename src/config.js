@@ -45,6 +45,8 @@ function toBool(value, fallback = false) {
 
 export function buildConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV || 'development';
+  const bridgeToken = (env.BRIDGE_TOKEN || '').trim();
+  const bridgeRequested = toBool(env.BRIDGE_ENABLED, false);
   return {
     nodeEnv,
     isProduction: nodeEnv === 'production',
@@ -75,6 +77,12 @@ export function buildConfig(env = process.env) {
     demoEnabled: toBool(env.DEMO_ENABLED, false),
     demoKey: env.DEMO_KEY || '',
     demoAllowRemote: toBool(env.DEMO_ALLOW_REMOTE, false),
+
+    // Local Instagram bridge (instagrapi) — the bridge posts incoming DMs here
+    bridgeRequested,
+    bridgeToken,
+    bridgeEnabled: bridgeRequested && bridgeToken.length >= 24,
+    bridgeAllowRemote: toBool(env.BRIDGE_ALLOW_REMOTE, false),
 
     logLevel: env.LOG_LEVEL || 'info',
   };

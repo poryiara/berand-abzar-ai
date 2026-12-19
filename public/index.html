@@ -108,7 +108,24 @@
     border-start-end-radius: 6px;
     font-weight: 600;
   }
-  .bubble a { color: var(--gold-2); text-decoration: none; border-bottom: 1px dashed rgba(240, 213, 155, .5); direction: ltr; unicode-bidi: embed; }
+  .cta {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    gap: 6px;
+    margin-top: 9px;
+    padding: 7px 14px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, var(--gold-2), var(--gold));
+    color: var(--me-text);
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.6;
+    text-decoration: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .cta:hover { filter: brightness(1.05); }
   .bubble.notice {
     background: transparent;
     border: 1px dashed var(--line);
@@ -241,25 +258,22 @@
 
   function scrollDown() { chat.scrollTop = chat.scrollHeight; }
 
-  function addBubble(text, who, notice) {
+  function addBubble(text, who, notice, button) {
     var row = document.createElement('div');
     row.className = 'row ' + who;
     var bubble = document.createElement('div');
     bubble.className = 'bubble' + (notice ? ' notice' : '');
-    // Linkify only the official store URL; everything else is plain text.
-    var parts = String(text).split(/(https:\/\/Berandabzar\.ir)/g);
-    parts.forEach(function (part) {
-      if (part === 'https://Berandabzar.ir') {
-        var a = document.createElement('a');
-        a.href = part;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = part;
-        bubble.appendChild(a);
-      } else if (part) {
-        bubble.appendChild(document.createTextNode(part));
-      }
-    });
+    bubble.appendChild(document.createTextNode(String(text)));
+    // Store CTA: a button under the message instead of a raw link in the text.
+    if (button && button.url === 'https://Berandabzar.ir' && typeof button.title === 'string') {
+      var a = document.createElement('a');
+      a.className = 'cta';
+      a.href = button.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = button.title;
+      bubble.appendChild(a);
+    }
     row.appendChild(bubble);
     chat.appendChild(row);
     scrollDown();
@@ -302,7 +316,7 @@
       if (!res.ok) {
         addBubble(data.error === 'rate_limited' ? 'تعداد پیام‌ها زیاد شد؛ کمی بعد دوباره امتحان کنید.' : 'خطا در ارتباط با سرور.', 'bot', true);
       } else if (data.reply) {
-        addBubble(data.reply, 'bot');
+        addBubble(data.reply, 'bot', false, data.cta ? data.button : null);
       } else {
         addBubble('— پاسخی ارسال نمی‌شود (پیام بی‌ربط، تشکر یا تکراری) —', 'bot', true);
       }

@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_ROOT } from './config.js';
 import { extractEvents, verifySignature } from './instagram.js';
+import { SITE_BUTTON } from './rules.js';
 import { silentLogger } from './log.js';
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const MAX_DEMO_BYTES = 16 * 1024;
+const MAX_BRIDGE_BYTES = 32 * 1024;
 
 function safeEqual(a, b) {
   const sa = String(a ?? '');
@@ -94,6 +96,20 @@ const staticTypes = {
   'logo.jpg': ['image/jpeg', false],
 };
 
+/** Shape the reply of an externally-sent message (demo page / local bridge). */
+function replyPayload(result) {
+  const replied = result?.action === 'replied';
+  const cta = replied && result.cta === true;
+  return {
+    reply: replied ? result.reply : null,
+    intent: result?.intent || null,
+    source: result?.source || null,
+    reason: replied ? null : result?.reason || result?.action || null,
+    cta,
+    button: cta ? { ...SITE_BUTTON } : null,
+  };
+}
+
 /**
  * Builds the HTTP request handler.
  * Routes:
@@ -102,6 +118,7 @@ const staticTypes = {
  *   POST /webhook   Instagram events (HMAC verified)
  *   GET  /          demo chat page (only when DEMO_ENABLED=true)
  *   POST /api/demo  demo chat API (only when DEMO_ENABLED=true, loopback by default)
+ *   POST /api/bridge/incoming  local Instagram bridge (BRIDGE_ENABLED + BRIDGE_TOKEN)
  */
 export function createHandler({
   config,
@@ -252,13 +269,48 @@ export function createHandler({
       { mid: `demo_${crypto.randomUUID()}`, senderId: `demo:${ip}`, text: message },
       { sender: { send: async () => ({ dryRun: true }) } },
     );
+    return sendJson(res, 200, replyPayload(result));
+  }
 
-    return sendJson(res, 200, {
-      reply: result.action === 'replied' ? result.reply : null,
-      intent: result.intent || null,
-      source: result.source || null,
-      reason: result.action === 'replied' ? null : result.reason || result.action,
-    });
+  /**
+   * Local bridge (unofficial Instagram login): the Python bridge posts customer DMs here
+   * and sends the returned reply itself. Requires BRIDGE_TOKEN (>=24 chars) and loopback.
+   */
+  async function handleBridgeIncoming(req, res) {
+    if (!config.bridgeAllowRemote && !isLoopback(req.socket.remoteAddress)) {
+      return sendJson(res, 403, { error: 'forbidden' });
+    }
+    if (!safeEqual(req.headers['x-bridge-token'] || '', config.bridgeToken)) {
+      return sendJson(res, 401, { error: 'unauthorized' });
+    }
+    const ip = String(req.socket.remoteAddress || 'local');
+    const ipLimit = store.rateLimit(`bridge-ip:${ip}`, 300, 60_000);
+    if (!ipLimit.allowed) return sendJson(res, 429, { error: 'rate_limited' });
+
+    let raw;
+    try {
+      raw = await readBody(req, MAX_BRIDGE_BYTES);
+    } catch (err) {
+      if (err.statusCode === 413) return sendJson(res, 413, { error: 'payload_too_large' });
+      return sendJson(res, 400, { error: 'bad_request' });
+    }
+
+    let body;
+    try {
+      body = JSON.parse(raw.toString('utf8') || '{}');
+    } catch {
+      return sendJson(res, 400, { error: 'invalid_json' });
+    }
+    const mid = typeof body.mid === 'string' ? body.mid.trim().slice(0, 200) : '';
+    const senderId = typeof body.senderId === 'string' ? body.senderId.trim().slice(0, 100) : '';
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, 1500) : '';
+    if (!mid || !senderId || !text) return sendJson(res, 400, { error: 'invalid_event' });
+
+    const result = await processor.processEvent(
+      { mid, senderId, text },
+      { sender: { send: async () => ({ dryRun: true }) } },
+    );
+    return sendJson(res, 200, replyPayload(result));
   }
 
   return async function handler(req, res) {
@@ -280,6 +332,12 @@ export function createHandler({
         if (method === 'GET') return await handleWebhookGet(url, res);
         if (method === 'POST') return await handleWebhookPost(req, res);
         return sendJson(res, 405, { error: 'method_not_allowed' });
+      }
+
+      if (url.pathname === '/api/bridge/incoming') {
+        if (!config.bridgeEnabled || !config.bridgeToken) return sendJson(res, 404, { error: 'not_found' });
+        if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
+        return await handleBridgeIncoming(req, res);
       }
 
       if (config.demoEnabled) {

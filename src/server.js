@@ -35,6 +35,10 @@ if (!config.igSendEnabled) {
   log.warn('IG_SEND_ENABLED=false: dry-run mode (no Instagram messages are sent)');
 }
 
+if (config.bridgeRequested && !config.bridgeEnabled) {
+  log.warn('BRIDGE_ENABLED needs BRIDGE_TOKEN with at least 24 characters: bridge endpoint disabled');
+}
+
 const store = new MemoryStore();
 const gemini = config.geminiApiKey
   ? createGemini({
@@ -80,6 +84,7 @@ server.listen(config.port, config.host, () => {
     model: gemini ? config.geminiModel : null,
     demo: config.demoEnabled,
     igSend: sender.enabled,
+    bridge: config.bridgeEnabled,
   });
   if (config.demoEnabled) {
     const hostForUrl = config.host === '0.0.0.0' ? '127.0.0.1' : config.host;

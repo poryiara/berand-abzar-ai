@@ -17,8 +17,12 @@ export const STORE = Object.freeze({
 
 export const SITE_URL = STORE.site;
 
-/** Intents that must always end with the store link. */
-export const LINK_REQUIRED_INTENTS = new Set([
+/**
+ * Intents whose answer is followed by the "view store" button (official API / demo)
+ * or the store link (plain-text transports). The reply text itself never contains
+ * the raw link for these intents.
+ */
+export const CTA_INTENTS = new Set([
   'greeting',
   'price',
   'product',
@@ -27,6 +31,15 @@ export const LINK_REQUIRED_INTENTS = new Set([
   'store_question',
   'sales_channels',
 ]);
+
+/** @deprecated kept for backwards compatibility with older imports */
+export const LINK_REQUIRED_INTENTS = CTA_INTENTS;
+
+/** Label of the CTA button (Instagram button titles are short). */
+export const SITE_BUTTON_TITLE = 'مشاهده محصولات';
+
+/** The CTA button shown under replies for CTA intents. */
+export const SITE_BUTTON = Object.freeze({ title: SITE_BUTTON_TITLE, url: STORE.site });
 
 export const ALLOWED_INTENTS = [
   'greeting',
@@ -44,12 +57,16 @@ export const ALLOWED_INTENTS = [
   'irrelevant',
 ];
 
-/** Canned, trustworthy fallback answers (also used when AI is down). */
+/**
+ * Canned, trustworthy fallback answers (also used when AI is down).
+ * These texts do NOT contain the raw store link; transports show the CTA button
+ * (or append the link themselves via `fallbackReplyFor(intent, { withLink: true })`).
+ */
 export const FALLBACK_REPLIES = Object.freeze({
   greeting: `سلام، وقت شما هم بخیر 🌹
 به فروشگاه برند ابزار خوش اومدید.
-مشاهده محصولات و ثبت سفارش:
-🌐 ${SITE_URL}`,
+در خدمتتون هستیم تا برای انتخاب و خرید ابزار مناسب راهنماییتون کنیم. ❤️
+برای مشاهده محصولات و ثبت سفارش از دکمه زیر استفاده کنید.`,
 
   address: `فروشگاه برند ابزار در تاکستان، نبش خیابان هاشمی‌نژاد قرار داره. 📍
 خوشحال می‌شیم حضوری هم میزبانتون باشیم.`,
@@ -59,31 +76,28 @@ export const FALLBACK_REPLIES = Object.freeze({
   phone: `برای ارتباط مستقیم با ما می‌تونید با شماره زیر تماس بگیرید:
 📞 ${STORE.phone}`,
 
-  website: `سایت رسمی فروشگاه برند ابزار:
-🌐 ${SITE_URL}
-می‌تونید محصولات رو مشاهده کنید، قیمت‌ها رو بررسی کنید و سفارش خودتون رو آنلاین ثبت کنید.`,
+  website: `سایت رسمی فروشگاه برند ابزار در دسترسه 🌹
+می‌تونید محصولات رو مشاهده کنید، قیمت‌ها رو بررسی کنید و سفارش خودتون رو آنلاین ثبت کنید.
+برای ورود به سایت از دکمه زیر استفاده کنید.`,
 
   instagram: `آیدی رسمی ما:
 📱 ${STORE.instagram}`,
 
   sales_channels: `بله، هم فروش حضوری داریم و هم فروش آنلاین از طریق سایت. ❤️
-🌐 ${SITE_URL}`,
+برای مشاهده محصولات از دکمه زیر استفاده کنید.`,
 
   price: `قیمت محصولات به‌صورت به‌روز در سایت فروشگاه درج شده 🌹
-برای دیدن قیمت دقیق و ثبت سفارش سر بزنید:
-🌐 ${SITE_URL}`,
+برای دیدن قیمت دقیق و ثبت سفارش از دکمه زیر استفاده کنید.`,
 
   product: `محصول موردنظرتون رو می‌تونید در سایت فروشگاه ببینید و موجودی‌ش رو بررسی کنید 🌹
-مشاهده محصولات و ثبت سفارش:
-🌐 ${SITE_URL}`,
+برای مشاهده محصولات و ثبت سفارش از دکمه زیر استفاده کنید.`,
 
   order: `برای ثبت سفارش کافیه از سایت فروشگاه اقدام کنید 🌹
-مشاهده محصولات و ثبت سفارش آنلاین:
-🌐 ${SITE_URL}`,
+برای مشاهده محصولات و ثبت سفارش آنلاین از دکمه زیر استفاده کنید.`,
 
   store_question: `برای اطلاع دقیق از این موضوع، با ما تماس بگیرید یا در سایت فروشگاه بررسی کنید 🌹
-🌐 ${SITE_URL}
-📞 ${STORE.phone}`,
+📞 ${STORE.phone}
+از دکمه زیر برای مشاهده سایت فروشگاه استفاده کنید.`,
 });
 
 /** Convert Persian/Arabic digits to ASCII. */
@@ -418,8 +432,16 @@ export function detectIntent(raw) {
   return null;
 }
 
-export function fallbackReplyFor(intent) {
-  return Object.prototype.hasOwnProperty.call(FALLBACK_REPLIES, intent)
-    ? FALLBACK_REPLIES[intent]
-    : null;
+/**
+ * @param {string} intent
+ * @param {{ withLink?: boolean }} [options] withLink appends the store link for
+ *   transports that cannot show a button (CLI, Instagram unofficial bridge).
+ */
+export function fallbackReplyFor(intent, { withLink = false } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(FALLBACK_REPLIES, intent)) return null;
+  const text = FALLBACK_REPLIES[intent];
+  if (withLink && CTA_INTENTS.has(intent) && !text.includes(SITE_URL)) {
+    return `${text}\n🌐 ${SITE_URL}`;
+  }
+  return text;
 }

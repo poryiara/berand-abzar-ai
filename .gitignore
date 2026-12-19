@@ -6,11 +6,13 @@
 *.key
 *.p12
 *.pfx
+data/
 
 # Dependencies / runtime
 node_modules/
-data/
-logs/
+.venv/
+__pycache__/
+*.pyc
 *.log
 .DS_Store
 Thumbs.db

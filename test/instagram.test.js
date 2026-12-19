@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { extractEvents, verifySignature } from '../src/instagram.js';
-import { createInstagramSender } from '../src/instagram.js';
+import { buildOutgoingMessage, createInstagramSender } from '../src/instagram.js';
 import { buildConfig } from '../src/config.js';
+import { SITE_URL } from '../src/rules.js';
 
 const SECRET = 'test-app-secret';
 
@@ -133,6 +134,45 @@ test('sender posts to the Instagram messages endpoint with the right payload', a
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers.authorization, 'Bearer ig-test-token');
   assert.deepEqual(JSON.parse(calls[0].init.body), { recipient: { id: 'cust1' }, message: { text: 'سلام 🌹' } });
+});
+
+test('CTA replies are sent as a URL button template with no raw link in the text', async () => {
+  const calls = [];
+  const config = buildConfig({
+    IG_ACCESS_TOKEN: 'ig-test-token',
+    IG_ACCOUNT_ID: '17841400001',
+    IG_SEND_ENABLED: 'true',
+  });
+  const sender = createInstagramSender({
+    config,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, json: async () => ({ recipient_id: 'cust1', message_id: 'mid.2' }) };
+    },
+  });
+  const res = await sender.send('cust1', 'قیمت دریل‌ها در سایت درج شده 🌹', { cta: true });
+  assert.equal(res.message_id, 'mid.2');
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual(body, {
+    recipient: { id: 'cust1' },
+    message: {
+      attachment: {
+        type: 'template',
+        payload: {
+          template_type: 'button',
+          text: 'قیمت دریل‌ها در سایت درج شده 🌹',
+          buttons: [{ type: 'web_url', url: SITE_URL, title: 'مشاهده محصولات' }],
+        },
+      },
+    },
+  });
+});
+
+test('button template text is capped at 640 chars and 1000 bytes', () => {
+  const msg = buildOutgoingMessage('سلام '.repeat(300), { cta: true });
+  const text = msg.attachment.payload.text;
+  assert.ok(text.length <= 640, `chars: ${text.length}`);
+  assert.ok(Buffer.byteLength(text, 'utf8') <= 1000, `bytes: ${Buffer.byteLength(text, 'utf8')}`);
 });
 
 test('sender throws a useful error when the Graph API fails', async () => {

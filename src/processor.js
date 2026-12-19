@@ -40,8 +40,9 @@ export function createProcessor({ config, brain, store, sender, log = silentLogg
       };
     }
 
+    const cta = result.cta === true;
     try {
-      await target.send(senderId, result.reply);
+      await target.send(senderId, result.reply, { cta });
     } catch (err) {
       log.error('send failed', { sender: maskId(senderId), err: err.message });
       return { action: 'error', reason: 'send_failed', intent: result.intent };
@@ -54,9 +55,10 @@ export function createProcessor({ config, brain, store, sender, log = silentLogg
       sender: maskId(senderId),
       intent: result.intent,
       source: result.source,
+      cta,
       chars: result.reply.length,
     });
-    return { action: 'replied', intent: result.intent, source: result.source, reply: result.reply };
+    return { action: 'replied', intent: result.intent, source: result.source, reply: result.reply, cta };
   }
 
   return { processEvent };

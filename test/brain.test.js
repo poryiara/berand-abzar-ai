@@ -36,7 +36,7 @@ test('parseJsonObject handles plain JSON and fenced JSON', () => {
   assert.equal(parseJsonObject('not json'), null);
 });
 
-test('AI answer is used, includes the prompt knowledge, and gets a link when missing', async () => {
+test('AI answer is used, includes the prompt knowledge, and CTA text has no raw link', async () => {
   const gemini = fakeGemini(() =>
     replyJson({
       intent: 'price',
@@ -50,7 +50,8 @@ test('AI answer is used, includes the prompt knowledge, and gets a link when mis
   const res = await brain.respond({ text: 'سلام، قیمت دریل شارژی چقدره؟', senderId: 'u1' });
   assert.equal(res.source, 'gemini');
   assert.equal(res.intent, 'price');
-  assert.ok(res.reply.includes(SITE_URL));
+  assert.equal(res.cta, true);
+  assert.ok(!res.reply.includes(SITE_URL));
   assert.ok(res.reply.includes('قیمت دریل‌های شارژی'));
   assert.equal(gemini.calls.length, 1);
   assert.ok(gemini.calls[0].systemInstruction.includes(SITE_URL));
@@ -88,16 +89,31 @@ test('official phone number is allowed for phone intent', () => {
   assert.equal(sanitizeReply(reply, 'phone'), reply);
 });
 
-test('foreign links and handles are stripped and the official link kept', () => {
+test('foreign links and handles are stripped and the official link kept for non-CTA intents', () => {
   const out = sanitizeReply(
     'برای خرید به https://evil-shop.com/offer و @fake_support یا shop.example.org پیام بدید. سایت ما: https://berandabzar.ir',
-    'price',
+    'address',
   );
   assert.ok(out.includes(SITE_URL));
   assert.ok(!out.includes('evil-shop'));
   assert.ok(!out.includes('example.org'));
   assert.ok(!out.includes('fake_support'));
   assert.ok(!/http:\/\/berandabzar/.test(out));
+});
+
+test('CTA replies replace link wording with the button and never keep the URL', () => {
+  const out = sanitizeReply(
+    'برای دیدن قیمت و ثبت سفارش از لینک سایت استفاده کنید:\n🌐 https://berandabzar.ir',
+    'price',
+  );
+  assert.equal(out, 'برای دیدن قیمت و ثبت سفارش از دکمه زیر استفاده کنید.');
+  assert.ok(!out.includes(SITE_URL));
+  assert.ok(!out.includes('🌐'));
+
+  const addressed = sanitizeReply('روی لینک زیر بزنید: https://www.berandabzar.ir/products', 'website');
+  assert.ok(addressed.includes('دکمه زیر'));
+  assert.ok(!addressed.includes('berandabzar'));
+  assert.ok(!addressed.includes('لینک'));
 });
 
 test('AI/system-prompt leaks are replaced with fallback', () => {
@@ -114,23 +130,29 @@ test('official Instagram handle survives markdown cleanup', () => {
   assert.ok(!sanitizeReply('آیدی ما @other_page است', 'instagram').includes('@other_page'));
 });
 
-test('markdown is removed and plain Persian replies stay untouched in meaning', () => {
-  const out = sanitizeReply('**سلام** 🌹\n`به فروشگاه برند ابزار خوش اومدید`\n🌐 https://Berandabzar.ir', 'greeting');
+test('markdown is removed and CTA replies carry no raw link', () => {
+  const out = sanitizeReply(
+    '**سلام** 🌹\n`به فروشگاه برند ابزار خوش اومدید`\n🌐 https://Berandabzar.ir',
+    'greeting',
+  );
   assert.ok(!out.includes('*'));
   assert.ok(!out.includes('`'));
   assert.ok(out.includes('سلام'));
-  assert.ok(out.includes(SITE_URL));
+  assert.ok(!out.includes(SITE_URL));
+  assert.ok(!out.includes('🌐'));
 });
 
 test('non-Persian replies are rejected', () => {
   assert.equal(sanitizeReply('Hello! Visit our store now.', 'greeting'), FALLBACK_REPLIES.greeting);
 });
 
-test('overlong Persian replies are capped to 1000 UTF-8 bytes and keep the link', () => {
+test('overlong Persian CTA replies are capped to 640 chars / 1000 bytes and keep the link out', () => {
   const long = 'سلام '.repeat(400) + '🌐 https://Berandabzar.ir';
   const out = sanitizeReply(long, 'greeting');
+  assert.ok(out.length <= 640, `too many chars: ${out.length}`);
   assert.ok(Buffer.byteLength(out, 'utf8') <= 1000, `too long: ${Buffer.byteLength(out, 'utf8')} bytes`);
-  assert.ok(out.endsWith(SITE_URL));
+  assert.ok(!out.includes(SITE_URL));
+  assert.ok(out.includes('سلام'));
 });
 
 test('small invented prices like "۵۰۰ هزار" are blocked too', () => {
@@ -223,5 +245,7 @@ test('invalid intent from AI falls back to local intent detection', async () => 
   const brain = createBrain({ config: BASE_CONFIG, gemini, store: new MemoryStore() });
   const res = await brain.respond({ text: 'قیمت دریل چنده؟', senderId: 'u1' });
   assert.equal(res.intent, 'price');
-  assert.ok(res.reply.includes(SITE_URL));
+  assert.equal(res.cta, true);
+  assert.ok(res.reply.includes('قیمت‌ها'));
+  assert.ok(!res.reply.includes(SITE_URL));
 });

@@ -38,8 +38,8 @@ async function startTestServer(envOverrides = {}, { geminiHandler } = {}) {
   const sent = [];
   const sender = {
     sent,
-    async send(id, text) {
-      sent.push({ id, text });
+    async send(id, text, opts = {}) {
+      sent.push({ id, text, cta: opts.cta === true });
     },
   };
   const processor = createProcessor({ config, brain, store, sender });
@@ -142,7 +142,9 @@ test('signed webhook answers a price question and dedupes retries', async () => 
 
     assert.equal(srv.sent.length, 1);
     assert.equal(srv.sent[0].id, 'cust1');
-    assert.ok(srv.sent[0].text.includes(SITE_URL));
+    assert.equal(srv.sent[0].cta, true);
+    assert.ok(!srv.sent[0].text.includes(SITE_URL));
+    assert.ok(srv.sent[0].text.includes('قیمت دریل‌ها'));
     assert.equal(srv.getAiCalls(), 1);
 
     // Meta retries the same event -> must be ignored
@@ -229,9 +231,12 @@ test('demo page and chat API work locally without touching Instagram', async () 
     });
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.ok(data.reply.includes(SITE_URL));
+    assert.ok(!data.reply.includes(SITE_URL));
     assert.equal(data.intent, 'price');
+    assert.equal(data.cta, true);
+    assert.deepEqual(data.button, { title: 'مشاهده محصولات', url: SITE_URL });
     assert.equal(srv.sent.length, 0); // demo never sends Instagram DMs
+    assert.ok(html.includes('cta')); // page renders the CTA button from data.cta
   } finally {
     await srv.close();
   }
@@ -274,6 +279,81 @@ test('demo is disabled by default and not served when DEMO_ENABLED is not set', 
     assert.equal(res.status, 404);
   } finally {
     await srv.close();
+  }
+});
+
+test('bridge endpoint requires the bridge token and returns reply + button info', async () => {
+  const token = 'bridge-test-token-0123456789abcdef';
+  const srv = await startTestServer({ BRIDGE_ENABLED: 'true', BRIDGE_TOKEN: token });
+  try {
+    const payload = JSON.stringify({ mid: 'ig-mid-1', senderId: 'ig-user-1', text: 'قیمت دریل چقدره؟' });
+
+    const noToken = await fetch(`${srv.base}/api/bridge/incoming`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    });
+    assert.equal(noToken.status, 401);
+
+    const wrongToken = await fetch(`${srv.base}/api/bridge/incoming`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bridge-token': 'wrong' },
+      body: payload,
+    });
+    assert.equal(wrongToken.status, 401);
+
+    const bad = await fetch(`${srv.base}/api/bridge/incoming`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bridge-token': token },
+      body: JSON.stringify({ mid: 'ig-mid-bad' }),
+    });
+    assert.equal(bad.status, 400);
+
+    const ok = await fetch(`${srv.base}/api/bridge/incoming`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bridge-token': token },
+      body: payload,
+    });
+    assert.equal(ok.status, 200);
+    const data = await ok.json();
+    assert.equal(data.intent, 'price');
+    assert.equal(data.cta, true);
+    assert.deepEqual(data.button, { title: 'مشاهده محصولات', url: SITE_URL });
+    assert.ok(!data.reply.includes(SITE_URL));
+    assert.equal(srv.sent.length, 0); // the bridge sends the DM itself
+
+    // Replayed bridge event (same mid) is ignored
+    const replay = await fetch(`${srv.base}/api/bridge/incoming`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-bridge-token': token },
+      body: payload,
+    });
+    assert.equal(replay.status, 200);
+    const replayData = await replay.json();
+    assert.equal(replayData.reply, null);
+    assert.equal(replayData.reason, 'duplicate');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('bridge endpoint stays off without a strong token or when disabled', async () => {
+  for (const env of [
+    { BRIDGE_ENABLED: 'false', BRIDGE_TOKEN: 'bridge-test-token-0123456789abcdef' },
+    { BRIDGE_ENABLED: 'true', BRIDGE_TOKEN: '' },
+    { BRIDGE_ENABLED: 'true', BRIDGE_TOKEN: 'too-short' },
+  ]) {
+    const srv = await startTestServer(env);
+    try {
+      const res = await fetch(`${srv.base}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-bridge-token': env.BRIDGE_TOKEN || 'x' },
+        body: JSON.stringify({ mid: 'm', senderId: 's', text: 'سلام' }),
+      });
+      assert.equal(res.status, 404, JSON.stringify(env));
+    } finally {
+      await srv.close();
+    }
   }
 });
 

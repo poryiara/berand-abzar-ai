@@ -25,3 +25,11 @@ jobs:
 
       - name: Tests
         run: node --test
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Bridge tests
+        run: python -m unittest discover -s bridge -p 'test_*.py' -v

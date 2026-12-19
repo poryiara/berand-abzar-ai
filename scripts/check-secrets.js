@@ -8,9 +8,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'coverage', 'data', 'logs']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'coverage', 'data', 'logs', '.venv', '__pycache__']);
 const SKIP_FILES = new Set(['.env', 'package-lock.json']);
-const SKIP_EXT = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.mp3', '.mp4', '.zip']);
+const SKIP_EXT = new Set([
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.mp3', '.mp4', '.zip',
+  '.pyc', '.so', '.pyd', '.whl', '.gz', '.bin',
+]);
 
 const PATTERNS = [
   { name: 'Google API key', re: /AQ\.[A-Za-z0-9._-]{25,}/g },

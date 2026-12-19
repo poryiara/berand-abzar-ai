@@ -84,13 +84,18 @@ test('detectIntent understands common Persian DM variations', () => {
   assert.equal(detectIntent(''), null);
 });
 
-test('fallback replies contain the official info and link where needed', () => {
-  assert.ok(fallbackReplyFor('price').includes(SITE_URL));
-  assert.ok(fallbackReplyFor('greeting').includes(SITE_URL));
+test('fallback replies keep links out of the text and only add one when no button is possible', () => {
+  for (const intent of ['greeting', 'website', 'price', 'product', 'order', 'store_question', 'sales_channels']) {
+    const text = fallbackReplyFor(intent);
+    assert.ok(text.includes('دکمه زیر'), `button hint for ${intent}`);
+    assert.ok(!text.includes(SITE_URL), `raw link must stay out of ${intent}`);
+    assert.ok(fallbackReplyFor(intent, { withLink: true }).includes(SITE_URL));
+  }
   assert.ok(fallbackReplyFor('address').includes('تاکستان'));
   assert.ok(fallbackReplyFor('phone').includes('۰۹۲۲۲۳۷۱۵۳۵'));
   assert.ok(fallbackReplyFor('working_hours').includes('۸ صبح'));
   assert.ok(fallbackReplyFor('instagram').includes('@Berand_abzarr'));
+  assert.ok(!fallbackReplyFor('address').includes(SITE_URL));
   assert.equal(fallbackReplyFor('thanks'), null);
   assert.equal(fallbackReplyFor('irrelevant'), null);
 });
