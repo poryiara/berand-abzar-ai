@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ورود به اینستاگرام — برند ابزار</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #1a1e27;
+    --line: #2c3342;
+    --text: #f2f4f8;
+    --muted: #9aa4b5;
+    --gold: #e8b84a;
+    --gold-2: #f6d58a;
+    --ok: #38c172;
+    --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: radial-gradient(1200px 600px at 50% -10%, #1d2433 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+    font-size: 15px;
+    line-height: 1.9;
+  }
+  .card {
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 22px 18px 18px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 18px; }
+  label { display: block; font-size: 13px; margin: 0 0 6px; color: var(--gold-2); }
+  input {
+    width: 100%;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: #12151c;
+    color: var(--text);
+    font-size: 15px;
+    direction: ltr;
+    text-align: left;
+    outline: none;
+  }
+  input:focus { border-color: var(--gold); }
+  .field { margin-bottom: 14px; }
+  .field.code { display: none; }
+  .field.code.show { display: block; }
+  button {
+    width: 100%;
+    padding: 12px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(180deg, var(--gold-2), var(--gold));
+    color: #1a1406;
+    font-weight: 800;
+    font-size: 15px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  button:disabled { opacity: .6; cursor: wait; }
+  #msg {
+    display: none;
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    border: 1px solid var(--line);
+    background: #12151c;
+  }
+  #msg.show { display: block; }
+  #msg.ok { border-color: rgba(56,193,114,.5); color: #9be7bd; }
+  #msg.err { border-color: rgba(255,107,107,.5); color: #ffb3b3; }
+  #msg.info { border-color: rgba(232,184,74,.45); color: var(--gold-2); }
+  .status { color: var(--muted); font-size: 12.5px; margin: 14px 0 0; }
+  .status.saved { color: #9be7bd; }
+  .back { display: inline-block; margin-top: 14px; color: var(--gold-2); font-size: 13px; text-decoration: none; }
+  .back:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>ورود ربات به اینستاگرام</h1>
+  <p class="sub">یوزرنیم و پسورد اکانت فروشگاه را وارد کن. اگر اینستاگرام کد تایید خواست، همین صفحه از تو می‌گیرد و نشست را ذخیره می‌کند.</p>
+
+  <div id="msg"></div>
+
+  <form id="form" autocomplete="off">
+    <div class="field">
+      <label for="username">یوزرنیم اینستاگرام</label>
+      <input id="username" name="username" type="text" inputmode="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="username" required>
+    </div>
+    <div class="field">
+      <label for="password">پسورد</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" placeholder="password" required>
+    </div>
+    <div class="field code" id="codeField">
+      <label for="code">کد تایید (۶ رقمی)</label>
+      <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456">
+    </div>
+    <button id="submitBtn" type="submit">ورود به اینستاگرام</button>
+  </form>
+
+  <p id="status" class="status">در حال بررسی نشست...</p>
+  <a class="back" href="/">بازگشت به صفحه آزمایشی ربات</a>
+</div>
+<script>
+(function () {
+  var form = document.getElementById('form');
+  var userInput = document.getElementById('username');
+  var passInput = document.getElementById('password');
+  var codeInput = document.getElementById('code');
+  var codeField = document.getElementById('codeField');
+  var msg = document.getElementById('msg');
+  var btn = document.getElementById('submitBtn');
+  var statusEl = document.getElementById('status');
+  var waitingCode = false;
+
+  function show(text, kind) {
+    msg.textContent = String(text || '');
+    msg.className = 'show ' + (kind || 'info');
+  }
+  function setBusy(busy) {
+    btn.disabled = busy;
+    btn.textContent = busy ? 'در حال ورود...' : (waitingCode ? 'تایید کد' : 'ورود به اینستاگرام');
+  }
+  function showCodeField(showIt) {
+    waitingCode = !!showIt;
+    codeField.classList.toggle('show', waitingCode);
+    if (waitingCode) codeInput.focus();
+  }
+  function refreshStatus() {
+    fetch('/api/ig/status', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.session) {
+          statusEl.textContent = 'نشست ذخیره‌شده' + (data.username ? ' برای @' + data.username : '') + ' فعال است.';
+          statusEl.className = 'status saved';
+          if (!userInput.value && data.username) userInput.value = data.username;
+        } else {
+          statusEl.textContent = 'هنوز نشستی ذخیره نشده است.';
+          statusEl.className = 'status';
+        }
+      })
+      .catch(function () {
+        statusEl.textContent = 'وضعیت نشست در دسترس نیست.';
+      });
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (btn.disabled) return;
+    if (waitingCode) {
+      var code = codeInput.value.replace(/\s+/g, '');
+      if (!/^\d{6,8}$/.test(code)) {
+        show('کد تایید باید ۶ تا ۸ رقم باشد.', 'err');
+        codeInput.focus();
+        return;
+      }
+      setBusy(true);
+      fetch('/api/ig/login/code', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: code }),
+      })
+        .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+        .then(function (res) {
+          var data = res.data || {};
+          if (data.ok) {
+            show('ورود موفق بود؛ نشست ذخیره شد. حالا سراغ پل برو.', 'ok');
+            showCodeField(false);
+            codeInput.value = '';
+            refreshStatus();
+          } else {
+            show(data.message || 'کد تایید قبول نشد؛ دوباره تلاش کن.', 'err');
+            if (data.error === 'no_pending_login' || data.error === 'bad_code' || data.error === 'two_factor_required') {
+              showCodeField(false);
+            }
+          }
+        })
+        .catch(function () { show('ارتباط با سرور برقرار نشد.', 'err'); })
+        .then(function () { setBusy(false); });
+      return;
+    }
+
+    var username = userInput.value.trim();
+    var password = passInput.value;
+    if (!username || !password) {
+      show('یوزرنیم و پسورد را وارد کن.', 'err');
+      return;
+    }
+    setBusy(true);
+    show('در حال ورود به اینستاگرام... ممکن است چند لحظه طول بکشد.', 'info');
+    fetch('/api/ig/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: username, password: password }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+      .then(function (res) {
+        var data = res.data || {};
+        if (data.ok) {
+          show('ورود موفق بود؛ نشست ذخیره شد.', 'ok');
+          showCodeField(false);
+          passInput.value = '';
+          refreshStatus();
+        } else if (data.need_code) {
+          show(data.message || 'کد تایید را وارد کن.', 'info');
+          showCodeField(true);
+        } else {
+          show(data.message || 'ورود ناموفق بود.', 'err');
+          if (data.error === 'bad_code' || data.error === 'two_factor_required') showCodeField(false);
+        }
+      })
+      .catch(function () { show('ارتباط با سرور برقرار نشد.', 'err'); })
+      .then(function () {
+        // If code step is showing, it has its own busy state.
+        setBusy(false);
+        codeField.classList.toggle('show', waitingCode);
+      });
+  });
+
+  refreshStatus();
+})();
+</script>
+</body>
+</html>

@@ -12,7 +12,7 @@ import { SITE_URL } from '../src/rules.js';
 const APP_SECRET = 'test-app-secret';
 const VERIFY_TOKEN = 'test-verify-token';
 
-async function startTestServer(envOverrides = {}, { geminiHandler } = {}) {
+async function startTestServer(envOverrides = {}, { geminiHandler, igLogin = null } = {}) {
   const config = buildConfig({
     NODE_ENV: 'test',
     IG_APP_SECRET: APP_SECRET,
@@ -43,7 +43,7 @@ async function startTestServer(envOverrides = {}, { geminiHandler } = {}) {
     },
   };
   const processor = createProcessor({ config, brain, store, sender });
-  const handler = createHandler({ config, processor, store, awaitProcessing: true });
+  const handler = createHandler({ config, processor, store, awaitProcessing: true, igLogin });
   const server = http.createServer(handler);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -354,6 +354,98 @@ test('bridge endpoint stays off without a strong token or when disabled', async 
     } finally {
       await srv.close();
     }
+  }
+});
+
+test('local Instagram login page and API drive the login manager', async () => {
+  const calls = [];
+  const fakeManager = {
+    async start({ username, password, code }) {
+      calls.push({ op: 'start', username, password, code });
+      if (code === '111111') return { ok: true, username };
+      return { ok: false, need_code: true, message: 'کد تایید را وارد کن.' };
+    },
+    async submitCode(code) {
+      calls.push({ op: 'code', code });
+      if (code === '123456') return { ok: true, username: 'Poryia_r' };
+      return { ok: false, error: 'bad_code', message: 'کد درست نیست.' };
+    },
+    status: () => ({ session: true, username: 'Poryia_r', pending: false }),
+  };
+  const srv = await startTestServer({}, { igLogin: fakeManager });
+  try {
+    const page = await fetch(`${srv.base}/ig-login`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.ok(html.includes('ورود ربات به اینستاگرام'));
+    assert.ok((page.headers.get('content-security-policy') || '').includes("default-src 'self'"));
+
+    const status = await fetch(`${srv.base}/api/ig/status`);
+    assert.equal(status.status, 200);
+    assert.deepEqual(await status.json(), { session: true, username: 'Poryia_r', pending: false });
+
+    const bad = await fetch(`${srv.base}/api/ig/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'bad name', password: 'x' }),
+    });
+    assert.equal(bad.status, 400);
+    assert.equal(calls.length, 0);
+
+    const first = await fetch(`${srv.base}/api/ig/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'Poryia_r', password: 'secret-pass' }),
+    });
+    assert.equal(first.status, 200);
+    const firstData = await first.json();
+    assert.equal(firstData.need_code, true);
+    assert.deepEqual(calls[0], { op: 'start', username: 'Poryia_r', password: 'secret-pass', code: '' });
+
+    const badCode = await fetch(`${srv.base}/api/ig/login/code`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'abc' }),
+    });
+    assert.equal(badCode.status, 400);
+
+    const okCode = await fetch(`${srv.base}/api/ig/login/code`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '123456' }),
+    });
+    assert.equal(okCode.status, 200);
+    assert.deepEqual(await okCode.json(), { ok: true, username: 'Poryia_r' });
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Instagram login API is unavailable without a manager and blocked from foreign origins', async () => {
+  const srv = await startTestServer();
+  try {
+    const res = await fetch(`${srv.base}/api/ig/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'Poryia_r', password: 'x' }),
+    });
+    assert.equal(res.status, 503);
+
+    const srv2 = await startTestServer({}, {
+      igLogin: { start: async () => ({ ok: true }), submitCode: async () => ({ ok: true }), status: () => ({}) },
+    });
+    try {
+      const csrf = await fetch(`${srv2.base}/api/ig/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
+        body: JSON.stringify({ username: 'Poryia_r', password: 'x' }),
+      });
+      assert.equal(csrf.status, 403);
+    } finally {
+      await srv2.close();
+    }
+  } finally {
+    await srv.close();
   }
 });
 

@@ -1,0 +1,86 @@
+name: Instagram Bridge
+
+on:
+  schedule:
+    # GitHub runs scheduled jobs at most every 5 minutes; each run keeps the
+    # bridge alive for ~5h45m, and concurrency keeps one pending run queued so
+    # it restarts immediately when the current run ends (near always-on).
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ig-bridge
+  cancel-in-progress: false
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: bridge/requirements.txt
+
+      - name: Install instagrapi
+        run: pip install --disable-pip-version-check --no-cache-dir -r bridge/requirements.txt
+
+      - name: Run local bot + Instagram bridge
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BRIDGE_ENABLED: 'true'
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+          HOST: 127.0.0.1
+          PORT: '3000'
+          NODE_ENV: production
+          DEMO_ENABLED: 'false'
+          IG_SEND_ENABLED: 'false'
+          IG_BRIDGE_SESSION_B64: ${{ secrets.IG_BRIDGE_SESSION_B64 }}
+          IG_BRIDGE_USERNAME: ${{ secrets.IG_BRIDGE_USERNAME }}
+          IG_BRIDGE_PASSWORD: ${{ secrets.IG_BRIDGE_PASSWORD }}
+          IG_BRIDGE_TOTP_SECRET: ${{ secrets.IG_BRIDGE_TOTP_SECRET }}
+          IG_BRIDGE_SESSION_FILE: data/ig_session.json
+          IG_BRIDGE_STATE_FILE: data/bridge_state.json
+          IG_BRIDGE_POLL_SECONDS: '20'
+          IG_BRIDGE_MAX_AGE_MIN: '10'
+          IG_BRIDGE_LINK_MODE: card
+          IG_BRIDGE_INCLUDE_REQUESTS: 'true'
+        run: |
+          set -u
+          mkdir -p data && chmod 700 data
+          if [ -n "${IG_BRIDGE_SESSION_B64:-}" ]; then
+            printf '%s' "$IG_BRIDGE_SESSION_B64" | base64 -d > data/ig_session.json
+            chmod 600 data/ig_session.json
+          fi
+          node src/server.js > server.log 2>&1 &
+          SERVER_PID=$!
+          cleanup() { kill "$SERVER_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/healthz >/dev/null || { cat server.log; exit 1; }
+          echo "local bot server is up"
+          # ~5h45m per run, then the queued scheduled run takes over.
+          timeout --signal=TERM --kill-after=20 20700 python -u bridge/ig_bridge.py
+          code=$?
+          echo "bridge exited with code $code"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 124 ] && [ "$code" -ne 130 ] && [ "$code" -ne 143 ]; then
+            echo '--- server.log tail ---'
+            tail -n 60 server.log || true
+            exit 1
+          fi

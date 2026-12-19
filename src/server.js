@@ -8,6 +8,7 @@ import { createBrain } from './brain.js';
 import { createInstagramSender } from './instagram.js';
 import { createProcessor } from './processor.js';
 import { createHandler } from './app.js';
+import { createIgLoginManager } from './ig-login.js';
 
 loadEnvFile();
 const config = buildConfig(process.env);
@@ -51,7 +52,10 @@ const gemini = config.geminiApiKey
 const brain = createBrain({ config, gemini, store, log });
 const sender = createInstagramSender({ config, log });
 const processor = createProcessor({ config, brain, store, sender, log });
-const handler = createHandler({ config, processor, store, log });
+const igLogin = config.demoEnabled
+  ? createIgLoginManager({ log })
+  : null;
+const handler = createHandler({ config, processor, store, log, igLogin });
 
 const server = http.createServer((req, res) => {
   handler(req, res).catch((err) => {
@@ -89,6 +93,7 @@ server.listen(config.port, config.host, () => {
   if (config.demoEnabled) {
     const hostForUrl = config.host === '0.0.0.0' ? '127.0.0.1' : config.host;
     console.log(`\n  صفحه آزمایشی ربات: http://${hostForUrl}:${port}/\n`);
+    console.log(`  ورود به اینستاگرام: http://${hostForUrl}:${port}/ig-login\n`);
   }
 });
 
@@ -97,6 +102,7 @@ function shutdown(signal) {
   if (closing) return;
   closing = true;
   log.info('shutting down', { signal });
+  if (igLogin) igLogin.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
