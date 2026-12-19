@@ -28,7 +28,7 @@ export function createIgLoginManager({
 
   let child = null;
   let buffer = '';
-  let stderrTail = '';
+  let stderrBytes = 0;
   let timer = null;
   let mode = 'idle'; // idle | starting | waiting_code | verifying
   let firstResolve = null;
@@ -43,12 +43,12 @@ export function createIgLoginManager({
     }
   }
 
-  function settle(result) {
+  function settle(result, nextMode = 'idle') {
     clearTimer();
     const resolve = activeResolve || firstResolve;
     firstResolve = null;
     activeResolve = null;
-    mode = 'idle';
+    mode = nextMode;
     if (resolve) resolve(result);
   }
 
@@ -110,13 +110,15 @@ export function createIgLoginManager({
         }
         return;
       }
-      mode = 'waiting_code';
+      settle(
+        {
+          ok: false,
+          need_code: true,
+          message: typeof ev.message === 'string' ? ev.message : 'کد تایید را وارد کن.',
+        },
+        'waiting_code',
+      );
       armTimer(timeoutMs);
-      settle({
-        ok: false,
-        need_code: true,
-        message: typeof ev.message === 'string' ? ev.message : 'کد تایید را وارد کن.',
-      });
       return;
     }
     if (ev.event === 'success') {
@@ -160,14 +162,27 @@ export function createIgLoginManager({
     currentUser = username;
     earlyCode = /^\d{6,8}$/.test(code) ? code : '';
     mode = 'starting';
-    stderrTail = '';
+    stderrBytes = 0;
     return new Promise((resolve) => {
       firstResolve = resolve;
       armTimer(timeoutMs);
+      let proc;
       try {
-        child = spawn(py, ['-u', script], {
+        // Least privilege: the helper never sees Gemini/GitHub/bridge secrets.
+        const childEnv = {
+          PATH: process.env.PATH || '',
+          HOME: process.env.HOME || '',
+          TMPDIR: process.env.TMPDIR || '/tmp',
+          LANG: process.env.LANG || 'C.UTF-8',
+          PYTHONIOENCODING: 'utf-8',
+          IG_LOGIN_SESSION_FILE: resolvedSession,
+        };
+        for (const key of ['IG_BRIDGE_PROXY', 'IG_BRIDGE_TOTP_SECRET', 'IG_BRIDGE_2FA_CODE']) {
+          if (process.env[key]) childEnv[key] = process.env[key];
+        }
+        proc = spawn(py, ['-u', script], {
           cwd: projectRoot,
-          env: { ...process.env, IG_LOGIN_SESSION_FILE: resolvedSession, PYTHONIOENCODING: 'utf-8' },
+          env: childEnv,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (err) {
@@ -175,22 +190,28 @@ export function createIgLoginManager({
         settle({ ok: false, error: 'python_unavailable', message: 'سرویس ورود پایتون در دسترس نیست.' });
         return;
       }
-      child.on('error', (err) => {
+      child = proc;
+      const isCurrent = () => child === proc;
+      proc.on('error', (err) => {
+        if (!isCurrent()) return;
         log.error('ig login child error', { err: err?.message || String(err) });
         killChild();
         settle({ ok: false, error: 'python_unavailable', message: 'سرویس ورود پایتون در دسترس نیست.' });
       });
-      child.stderr.on('data', (chunk) => {
-        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-4000);
+      proc.stderr.on('data', (chunk) => {
+        // Never keep the content: it could include request details. Count only.
+        if (isCurrent()) stderrBytes = Math.min(100_000, stderrBytes + chunk.length);
       });
-      child.on('exit', () => {
-        if (mode === 'idle' || !child) return;
+      proc.on('exit', () => {
+        if (!isCurrent() || mode === 'idle') return;
         clearTimer();
-        log.warn('ig login helper exited', { stderrTail: stderrTail.slice(-300) });
+        log.warn('ig login helper exited early', { stderrBytes });
         killChild();
         settle({ ok: false, error: 'login_failed', message: 'ورود ناموفق بود؛ دوباره تلاش کن.' });
       });
-      child.stdout.on('data', onStdout);
+      proc.stdout.on('data', (chunk) => {
+        if (isCurrent()) onStdout(chunk);
+      });
       if (!send({ cmd: 'login', username, password })) {
         killChild();
         settle({ ok: false, error: 'python_unavailable', message: 'سرویس ورود پایتون در دسترس نیست.' });

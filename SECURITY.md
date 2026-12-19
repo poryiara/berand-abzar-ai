@@ -20,6 +20,9 @@
 | بدنه بزرگ / DoS | محدودیت ۱MB وبهوک و ۱۶KB دمو، timeout‌ها، حداکثر ۲۵ رویداد در هر payload و ۲۰ entry |
 | XSS در صفحه دمو | CSP سخت‌گیرانه، `textContent` برای همه متن‌ها، دکمه CTA فقط با URL ثابت `https://Berandabzar.ir` و عنوان ثابت ساخته می‌شود، بدون منبع خارجی |
 | لینک خام در متن پاسخ | لینک سایت از متن پاسخ‌های دکمه‌ای حذف و به دکمه واقعی (Button Template در API رسمی) یا کارت لینک (پل) منتقل می‌شود |
+| صفحه ورود محلی (`/ig-login` و `/api/ig/login*`) | فقط همراه با `DEMO_ENABLED=true` (در production خاموش)، فقط loopback، بررسی هدر Origin، محدودیت نرخ ۸ تلاش ورود و ۱۲ ارسال کد در ۱۰ دقیقه، محدودیت حجم بدنه (۸KB/۴KB)، CSP سخت‌گیرانه، `X-Frame-Options: DENY`، `Cache-Control: no-store` |
+| رمز و کد 2FA در صفحه ورود | پسورد فقط در بدنه همان درخواست به loopback و از طریق stdin pipe به پروسه پایتون می‌رود؛ در فایل، لاگ یا پاسخ API ذخیره/برگردانده نمی‌شود؛ فایل نشست با ذخیره اتمیک و دسترسی `600` ساخته می‌شود؛ خروجی خطای پایتون فقط پیام فارسی بدون جزئیات حساس است |
+| مخزن عمومی و GitHub Actions | اسکنر رازها در CI، فعال‌سازی Secret Scanning و Push Protection و Dependabot Security Updates، پین‌کردن همه Actionها به SHA کامل با `persist-credentials: false`، دسترسی پیش‌فرض `GITHUB_TOKEN` فقط خواندنی، حذف فایل نشست در پایان هر ران، محافظت از شاخه `main` (بدون force-push/حذف، تاریخچه خطی، وضعیت CI) |
 | مسیر پل محلی (`/api/bridge/incoming`) | فقط با `BRIDGE_ENABLED=true` و `BRIDGE_TOKEN` حداقل ۲۴ کاراکتری باز است؛ مقایسه زمان‌ثابت توکن، پیش‌فرض فقط loopback، محدودیت حجم ۳۲KB و نرخ ۳۰۰ درخواست در دقیقه؛ dedupe روی `mid` |
 | لو رفتن نشست اینستاگرام پل | `data/ig_session.json` و `data/bridge_state.json` در `data/` و `.gitignore`؛ ذخیره اتمیک با دسترسی `600` و پوشه `700`؛ لاگ فقط شناسه‌های پوشیده |
 | CSRF / سوءاستفاده از API دمو | بررسی هدر Origin، فقط loopback، کلید اختیاری `x-demo-key`، خاموش در production |
@@ -40,6 +43,8 @@
 - [ ] توکن اینستاگرام را با کمترین دسترسی لازم (`instagram_business_basic`، `instagram_business_manage_messages`) بسازید و در صورت لو رفتن فوراً در Meta باطل کنید.
 - [ ] به‌روزرسانی‌های امنیتی Node.js را دنبال کنید (نسخه ۲۰ به بالا).
 - [ ] اگر روزی وابستگی اضافه کردید، `npm audit` و lockfile را جدی بگیرید و DIFF را بازبینی کنید.
+- [ ] در GitHub (Settings → Code security) Secret Scanning، Push Protection و Dependabot را فعال نگه دارید؛ در این مخزن فعال شده‌اند.
+- [ ] اگر مخزن عمومی است، رمز اینستاگرام را در Secrets نگذارید؛ فقط `IG_BRIDGE_SESSION_B64` را نگه دارید و در صورت انقضا از `/ig-login` دوباره بسازید.
 - [ ] `npm run check` (اسکن کلیدها + همه تست‌ها) را قبل از هر push اجرا کنید. در CI هم به‌صورت خودکار اجرا می‌شود.
 - [ ] Branch protection روی `main` (در صورت داشتن پلن مناسب گیت‌هاب) یا حداقل قانون «همه تغییرات با PR و بازبینی» را فعال کنید.
 

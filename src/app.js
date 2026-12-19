@@ -282,7 +282,7 @@ export function createHandler({
 
   /** Step 1: start a local Instagram login (username/password -> maybe needs 2FA code). */
   async function handleIgLogin(req, res) {
-    if (!guardLocal(req, res, 'iglogin', 20, 300_000)) return;
+    if (!guardLocal(req, res, 'iglogin', 8, 600_000)) return;
     if (!igLogin) {
       return sendJson(res, 503, {
         ok: false,
@@ -317,7 +317,7 @@ export function createHandler({
 
   /** Step 2: deliver the 2FA code to the pending local login. */
   async function handleIgLoginCode(req, res) {
-    if (!guardLocal(req, res, 'iglogin', 20, 300_000)) return;
+    if (!guardLocal(req, res, 'igcode', 12, 600_000)) return;
     if (!igLogin) {
       return sendJson(res, 503, {
         ok: false,
