@@ -93,7 +93,6 @@ function readBody(req, limit) {
 
 const staticTypes = {
   'index.html': ['text/html; charset=utf-8', true],
-  'ig-login.html': ['text/html; charset=utf-8', true],
   'logo.jpg': ['image/jpeg', false],
 };
 
@@ -119,10 +118,6 @@ function replyPayload(result) {
  *   POST /webhook   Instagram events (HMAC verified)
  *   GET  /          demo chat page (only when DEMO_ENABLED=true)
  *   POST /api/demo  demo chat API (only when DEMO_ENABLED=true, loopback by default)
- *   GET  /ig-login  simple Instagram login form (only when DEMO_ENABLED=true, loopback)
- *   POST /api/ig/login       start local Instagram login (username/password)
- *   POST /api/ig/login/code  submit the 2FA code for a pending login
- *   GET  /api/ig/status      whether a saved session exists (no secrets returned)
  *   POST /api/bridge/incoming  local Instagram bridge (BRIDGE_ENABLED + BRIDGE_TOKEN)
  */
 export function createHandler({
@@ -132,7 +127,6 @@ export function createHandler({
   log = silentLogger,
   awaitProcessing = false,
   publicDir = path.join(PROJECT_ROOT, 'public'),
-  igLogin = null,
 }) {
   let warnedUnsigned = false;
 
@@ -223,7 +217,7 @@ export function createHandler({
       'content-type': meta[0],
       'content-length': buf.length,
     });
-    if (name === 'index.html' || name === 'ig-login.html') {
+    if (name === 'index.html') {
       headers['content-security-policy'] =
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
       headers['x-frame-options'] = 'DENY';
@@ -232,114 +226,6 @@ export function createHandler({
     res.writeHead(200, headers);
     res.end(buf);
     return true;
-  }
-
-  /** Local-only guard shared by the demo and Instagram-login pages. */
-  function guardLocal(req, res, limitKey, limitCount, windowMs) {
-    if (!config.demoAllowRemote && !isLoopback(req.socket.remoteAddress)) {
-      sendJson(res, 403, { error: 'forbidden' });
-      return false;
-    }
-    const origin = req.headers.origin;
-    if (origin) {
-      const host = req.headers.host || '';
-      const allowed = [`http://${host}`, `https://${host}`];
-      if (!allowed.includes(origin)) {
-        sendJson(res, 403, { error: 'forbidden_origin' });
-        return false;
-      }
-    }
-    if (config.demoKey && !safeEqual(req.headers['x-demo-key'] || '', config.demoKey)) {
-      sendJson(res, 401, { error: 'unauthorized' });
-      return false;
-    }
-    const ip = String(req.socket.remoteAddress || 'local');
-    const ipLimit = store.rateLimit(`${limitKey}:${ip}`, limitCount, windowMs);
-    if (!ipLimit.allowed) {
-      sendJson(res, 429, { error: 'rate_limited' });
-      return false;
-    }
-    return true;
-  }
-
-  async function readJsonBody(req, res, limit) {
-    let raw;
-    try {
-      raw = await readBody(req, limit);
-    } catch (err) {
-      if (err.statusCode === 413) sendJson(res, 413, { error: 'payload_too_large' });
-      else sendJson(res, 400, { error: 'bad_request' });
-      return null;
-    }
-    try {
-      const parsed = JSON.parse(raw.toString('utf8') || '{}');
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      sendJson(res, 400, { error: 'invalid_json' });
-      return null;
-    }
-  }
-
-  /** Step 1: start a local Instagram login (username/password -> maybe needs 2FA code). */
-  async function handleIgLogin(req, res) {
-    if (!guardLocal(req, res, 'iglogin', 8, 600_000)) return;
-    if (!igLogin) {
-      return sendJson(res, 503, {
-        ok: false,
-        error: 'login_unavailable',
-        message: 'سرویس ورود محلی در دسترس نیست.',
-      });
-    }
-    const body = await readJsonBody(req, res, 8192);
-    if (!body) return;
-    const username = typeof body.username === 'string' ? body.username.trim() : '';
-    const password = typeof body.password === 'string' ? body.password : '';
-    const code = typeof body.code === 'string' ? body.code.trim() : '';
-    if (!/^[A-Za-z0-9._]{1,60}$/.test(username) || password.length < 1 || password.length > 200) {
-      return sendJson(res, 400, {
-        ok: false,
-        error: 'invalid_input',
-        message: 'یوزرنیم یا پسورد معتبر نیست.',
-      });
-    }
-    if (code && !/^\d{6,8}$/.test(code)) {
-      return sendJson(res, 400, { ok: false, error: 'invalid_code', message: 'کد تایید باید ۶ تا ۸ رقم باشد.' });
-    }
-    const result = await igLogin.start({ username, password, code });
-    log.info('ig login attempt finished', {
-      username: username.slice(0, 2) + '***',
-      ok: result.ok === true,
-      needCode: result.need_code === true,
-      error: result.error || null,
-    });
-    return sendJson(res, 200, result);
-  }
-
-  /** Step 2: deliver the 2FA code to the pending local login. */
-  async function handleIgLoginCode(req, res) {
-    if (!guardLocal(req, res, 'igcode', 12, 600_000)) return;
-    if (!igLogin) {
-      return sendJson(res, 503, {
-        ok: false,
-        error: 'login_unavailable',
-        message: 'سرویس ورود محلی در دسترس نیست.',
-      });
-    }
-    const body = await readJsonBody(req, res, 4096);
-    if (!body) return;
-    const code = typeof body.code === 'string' ? body.code.trim() : '';
-    if (!/^\d{6,8}$/.test(code)) {
-      return sendJson(res, 400, { ok: false, error: 'invalid_code', message: 'کد تایید باید ۶ تا ۸ رقم باشد.' });
-    }
-    const result = await igLogin.submitCode(code);
-    log.info('ig login code step finished', { ok: result.ok === true, error: result.error || null });
-    return sendJson(res, 200, result);
-  }
-
-  function handleIgStatus(req, res) {
-    if (!guardLocal(req, res, 'igstatus', 60, 60_000)) return;
-    const status = igLogin ? igLogin.status() : { session: false, username: null, pending: false };
-    return sendJson(res, 200, status);
   }
 
   async function handleDemoMessage(req, res) {
@@ -460,24 +346,6 @@ export function createHandler({
         }
         if ((method === 'GET' || method === 'HEAD') && url.pathname === '/logo.jpg') {
           if (serveDemoFile('logo.jpg', req, res)) return;
-        }
-        if ((method === 'GET' || method === 'HEAD') && (url.pathname === '/ig-login' || url.pathname === '/ig-login.html')) {
-          if (!config.demoAllowRemote && !isLoopback(req.socket.remoteAddress)) {
-            return sendJson(res, 403, { error: 'forbidden' });
-          }
-          if (serveDemoFile('ig-login.html', req, res)) return;
-        }
-        if (url.pathname === '/api/ig/status') {
-          if (method !== 'GET') return sendJson(res, 405, { error: 'method_not_allowed' });
-          return handleIgStatus(req, res);
-        }
-        if (url.pathname === '/api/ig/login') {
-          if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
-          return await handleIgLogin(req, res);
-        }
-        if (url.pathname === '/api/ig/login/code') {
-          if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
-          return await handleIgLoginCode(req, res);
         }
         if (url.pathname === '/api/demo') {
           if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });

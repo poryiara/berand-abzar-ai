@@ -1,3 +1,4 @@
-# Local Instagram bridge (optional). Install in .venv:
+# Instagram bridge + encrypted session storage. Install in .venv:
 #   python3 -m venv .venv && .venv/bin/pip install -r bridge/requirements.txt
 instagrapi==3.2.26
+pynacl==1.6.2

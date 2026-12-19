@@ -33,5 +33,8 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install bridge test dependencies
+        run: pip install --disable-pip-version-check --no-cache-dir pynacl==1.6.2
+
       - name: Bridge tests
         run: python -m unittest discover -s bridge -p 'test_*.py' -v

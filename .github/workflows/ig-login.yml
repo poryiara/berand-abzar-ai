@@ -1,0 +1,82 @@
+name: IG Login
+
+# Two-step Instagram login (no terminal needed):
+#   1) Run with `code` empty. Instagram sends a 2FA code using the chosen method
+#      (auto = the most convenient method enabled on the account).
+#   2) Run again with the received code in `code`.
+# If the account has no 2FA (or IG_BRIDGE_TOTP_SECRET is set), step 1 finishes
+# the login immediately, stores the encrypted session and starts the bridge.
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: 'کد تایید دو مرحله‌ای (بار اول خالی بگذارید؛ بار دوم کد دریافتی را وارد کنید)'
+        required: false
+        default: ''
+        type: string
+      method:
+        description: 'روش تایید دو مرحله‌ای (auto = انتخاب هوشمند از روش‌های فعال اکانت)'
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - whatsapp
+          - sms
+          - totp
+          - backup_codes
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: ig-login
+  cancel-in-progress: false
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: bridge/requirements.txt
+
+      - name: Install dependencies
+        run: pip install --disable-pip-version-check --no-cache-dir -r bridge/requirements.txt
+
+      - name: Instagram login (phase 1 without code / phase 2 with code)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SESSION_ENC_KEY: ${{ secrets.SESSION_ENC_KEY }}
+          IG_BRIDGE_USERNAME: ${{ secrets.IG_BRIDGE_USERNAME }}
+          IG_BRIDGE_PASSWORD: ${{ secrets.IG_BRIDGE_PASSWORD }}
+          IG_BRIDGE_TOTP_SECRET: ${{ secrets.IG_BRIDGE_TOTP_SECRET }}
+          IG_BRIDGE_PROXY: ${{ secrets.IG_BRIDGE_PROXY }}
+          IG_LOGIN_METHOD: ${{ inputs.method }}
+          IG_LOGIN_CODE: ${{ inputs.code }}
+          IG_LOGIN_DATA_DIR: data
+          IG_LOGIN_BRIDGE_WORKFLOW: bridge.yml
+          PYTHONIOENCODING: utf-8
+        run: python -u bridge/actions_login.py
+
+      - name: Result
+        if: always()
+        run: |
+          if [ -f data/ig_login_result.json ]; then
+            python -c "import json; d=json.load(open('data/ig_login_result.json', encoding='utf-8')); print(d.get('message') or d.get('error_code') or d.get('status'))"
+          fi
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf data

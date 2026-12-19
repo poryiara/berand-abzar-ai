@@ -1,15 +1,19 @@
 name: Instagram Bridge
 
+# Runs the store's AI DM responder plus the instagrapi bridge on GitHub runners.
+# The Instagram session is restored from the encrypted file on the `ig-session`
+# branch; no Instagram password is available to this workflow. Each run keeps
+# the bridge alive for ~5h45m, then dispatches the next run so it restarts
+# immediately; the 5-minute schedule is a fallback if a dispatch is missed.
+
 on:
   schedule:
-    # GitHub runs scheduled jobs at most every 5 minutes; each run keeps the
-    # bridge alive for ~5h45m, and concurrency keeps one pending run queued so
-    # it restarts immediately when the current run ends (near always-on).
     - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: ig-bridge
@@ -37,10 +41,39 @@ jobs:
           cache: pip
           cache-dependency-path: bridge/requirements.txt
 
-      - name: Install instagrapi
+      - name: Install dependencies
         run: pip install --disable-pip-version-check --no-cache-dir -r bridge/requirements.txt
 
+      - name: Restore encrypted Instagram session
+        id: restore
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SESSION_ENC_KEY: ${{ secrets.SESSION_ENC_KEY }}
+          IG_SESSION_BRANCH: ig-session
+          IG_SESSION_DEFAULT_BRANCH: main
+        run: |
+          set -euo pipefail
+          mkdir -p data && chmod 700 data
+          set +e
+          python bridge/store_session.py get ig_session.enc data/ig_session.enc
+          store_rc=$?
+          set -e
+          if [ "$store_rc" -eq 4 ]; then
+            echo "No saved Instagram session yet: run the IG Login workflow first."
+            echo "has_session=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$store_rc" -ne 0 ]; then
+            exit "$store_rc"
+          fi
+          python bridge/session_crypto.py decrypt data/ig_session.enc data/ig_session.json
+          rm -f data/ig_session.enc
+          echo "has_session=true" >> "$GITHUB_OUTPUT"
+          echo "encrypted session restored"
+
       - name: Run local bot + Instagram bridge
+        id: run
+        if: steps.restore.outputs.has_session == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BRIDGE_ENABLED: 'true'
@@ -50,42 +83,62 @@ jobs:
           NODE_ENV: production
           DEMO_ENABLED: 'false'
           IG_SEND_ENABLED: 'false'
-          IG_BRIDGE_SESSION_B64: ${{ secrets.IG_BRIDGE_SESSION_B64 }}
-          IG_BRIDGE_USERNAME: ${{ secrets.IG_BRIDGE_USERNAME }}
-          IG_BRIDGE_PASSWORD: ${{ secrets.IG_BRIDGE_PASSWORD }}
-          IG_BRIDGE_TOTP_SECRET: ${{ secrets.IG_BRIDGE_TOTP_SECRET }}
           IG_BRIDGE_SESSION_FILE: data/ig_session.json
           IG_BRIDGE_STATE_FILE: data/bridge_state.json
           IG_BRIDGE_POLL_SECONDS: '20'
           IG_BRIDGE_MAX_AGE_MIN: '10'
           IG_BRIDGE_LINK_MODE: card
           IG_BRIDGE_INCLUDE_REQUESTS: 'true'
+          IG_BRIDGE_PROXY: ${{ secrets.IG_BRIDGE_PROXY }}
         run: |
           set -u
-          mkdir -p data && chmod 700 data
-          if [ -n "${IG_BRIDGE_SESSION_B64:-}" ]; then
-            printf '%s' "$IG_BRIDGE_SESSION_B64" | base64 -d > data/ig_session.json
-            chmod 600 data/ig_session.json
-          fi
-          node src/server.js > server.log 2>&1 &
-          SERVER_PID=$!
+          START_TS=$(date +%s)
           cleanup() {
-            kill "$SERVER_PID" 2>/dev/null || true
-            rm -f data/ig_session.json data/ig_session.json.tmp data/bridge_state.json data/bridge_state.json.tmp
+            if [ -n "${SERVER_PID:-}" ]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+            fi
+            rm -f data/ig_session.json data/ig_session.json.tmp data/ig_session.enc \
+              data/ig_login_state.enc data/bridge_state.json data/bridge_state.json.tmp \
+              server.log server.log.tmp
           }
           trap cleanup EXIT
+          node src/server.js > server.log 2>&1 &
+          SERVER_PID=$!
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3000/healthz >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:3000/healthz >/dev/null || { cat server.log; exit 1; }
+          if ! curl -fsS http://127.0.0.1:3000/healthz >/dev/null 2>&1; then
+            echo 'local bot server failed to start'
+            tail -n 60 server.log || true
+            exit 1
+          fi
           echo "local bot server is up"
-          # ~5h45m per run, then the queued scheduled run takes over.
+          # ~5h45m per run, then the self-dispatched run takes over.
           timeout --signal=TERM --kill-after=20 20700 python -u bridge/ig_bridge.py
-          code=$?
-          echo "bridge exited with code $code"
-          if [ "$code" -ne 0 ] && [ "$code" -ne 124 ] && [ "$code" -ne 130 ] && [ "$code" -ne 143 ]; then
+          rc=$?
+          echo "bridge exited with code $rc"
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 130 ] && [ "$rc" -ne 143 ]; then
             echo '--- server.log tail ---'
             tail -n 60 server.log || true
             exit 1
           fi
+          elapsed=$(( $(date +%s) - START_TS ))
+          echo "bridge ran for ${elapsed}s"
+          if [ "$elapsed" -ge 300 ]; then
+            echo "redispatch=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "redispatch=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Schedule next bridge run
+        if: steps.run.outputs.redispatch == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          IG_SESSION_DEFAULT_BRANCH: main
+        run: python bridge/store_session.py dispatch bridge.yml
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf data
