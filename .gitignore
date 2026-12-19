@@ -1,0 +1,17 @@
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dependencies / runtime
+node_modules/
+data/
+logs/
+*.log
+.DS_Store
+Thumbs.db
+coverage/

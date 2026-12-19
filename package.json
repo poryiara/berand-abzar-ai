@@ -1,0 +1,18 @@
+{
+  "name": "berand-abzar-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "دستیار هوشمند پاسخ‌گویی دایرکت اینستاگرام فروشگاه برند ابزار",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "chat": "node scripts/chat.js",
+    "test": "node --test",
+    "check:secrets": "node scripts/check-secrets.js",
+    "check": "node scripts/check-secrets.js && node --test"
+  }
+}
